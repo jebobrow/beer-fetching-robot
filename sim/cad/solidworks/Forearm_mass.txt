@@ -1,0 +1,32 @@
+Mass properties of Forarm
+     Configuration: Default
+     Coordinate system: CS_ARM
+
+Mass = 2.52 pounds
+
+Volume = 23.78 cubic inches
+
+Surface area = 288.70 square inches
+
+Center of mass: ( inches )
+	X = 1.67
+	Y = 0.00
+	Z = -5.01
+
+Principal axes of inertia and principal moments of inertia: ( pounds * square inches )
+Taken at the center of mass.
+	 Ix = (-0.18,  0.00,  0.98)   	Px = 4.28
+	 Iy = ( 0.98,  0.00,  0.18)   	Py = 69.71
+	 Iz = ( 0.00,  1.00,  0.00)   	Pz = 71.81
+
+Moments of inertia: ( pounds * square inches )
+Taken at the center of mass and aligned with the output coordinate system. (Using positive tensor notation.)
+	Lxx = 67.68	Lxy = 0.00	Lxz = -11.34
+	Lyx = 0.00	Lyy = 71.81	Lyz = 0.00
+	Lzx = -11.34	Lzy = 0.00	Lzz = 6.30
+
+Moments of inertia: ( pounds * square inches )
+Taken at the output coordinate system. (Using positive tensor notation.)
+	Ixx = 130.81	Ixy = 0.00	Ixz = -32.38
+	Iyx = 0.00	Iyy = 141.96	Iyz = 0.00
+	Izx = -32.38	Izy = 0.00	Izz = 13.31

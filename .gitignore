@@ -1,0 +1,16 @@
+# simulation output
+runs/
+# CAD updater backups and drop-folder exports
+sim/cad/backups/
+sim/CAD_UPDATE/*.STL
+sim/CAD_UPDATE/*_mass.txt
+.pytest_cache/
+__pycache__/
+*.pyc
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz

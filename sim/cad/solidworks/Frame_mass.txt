@@ -1,0 +1,32 @@
+Mass properties of Frame
+     Configuration: Default
+     Coordinate system: CS_Frame
+
+Mass = 15.99 pounds
+
+Volume = 149.85 cubic inches
+
+Surface area = 694.84 square inches
+
+Center of mass: ( inches )
+	X = -1.03
+	Y = 0.01
+	Z = 6.97
+
+Principal axes of inertia and principal moments of inertia: ( pounds * square inches )
+Taken at the center of mass.
+	 Ix = (-0.15,  0.00,  0.99)   	Px = 72.85
+	 Iy = ( 0.00, -1.00,  0.00)   	Py = 810.64
+	 Iz = ( 0.99,  0.00,  0.15)   	Pz = 827.26
+
+Moments of inertia: ( pounds * square inches )
+Taken at the center of mass and aligned with the output coordinate system. (Using positive tensor notation.)
+	Lxx = 809.52	Lxy = -0.03	Lxz = -114.33
+	Lyx = -0.03	Lyy = 810.64	Lyz = 0.08
+	Lzx = -114.33	Lzy = 0.08	Lzz = 90.60
+
+Moments of inertia: ( pounds * square inches )
+Taken at the output coordinate system. (Using positive tensor notation.)
+	Ixx = 1585.76	Ixy = -0.12	Ixz = -229.32
+	Iyx = -0.12	Iyy = 1603.91	Iyz = 0.72
+	Izx = -229.32	Izy = 0.72	Izz = 107.63

@@ -1,0 +1,333 @@
+{
+  "schema_version": 1,
+  "units": {
+    "mass": "kg",
+    "length": "m",
+    "inertia": "kg_m2",
+    "angle": "rad"
+  },
+  "robot_frame": {
+    "name": "base",
+    "origin": "CS_BASE at the midpoint of the left and right wheel rotation axes (axle center); this point is robot-fixed and is not on the ground.",
+    "axes": {
+      "x": "forward",
+      "y": "left",
+      "z": "up"
+    }
+  },
+  "dimensions": {
+    "wheel_radius": 0.1143,
+    "wheel_width": 0.049999999999799996,
+    "wheel_visual_width": 0.114,
+    "track_width": 0.2794,
+    "drive_motor_output_armature": 0.0032,
+    "mesh_scale": 0.001
+  },
+  "bodies": {
+    "frame": {
+      "parent": "chassis",
+      "location": {
+        "frame": "base",
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "quaternion_wxyz": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mass": 7.252941996300001,
+      "com": {
+        "frame": "body",
+        "xyz": [
+          -0.026162,
+          0.000254,
+          0.17703799999999997
+        ]
+      },
+      "inertia": {
+        "frame": "body",
+        "about": "center_of_mass",
+        "matrix": [
+          [
+            0.23689765224400597,
+            -8.779189602875999e-06,
+            -0.03345749157656044
+          ],
+          [
+            -8.779189602875999e-06,
+            0.23722540865584668,
+            2.3411172274336e-05
+          ],
+          [
+            -0.03345749157656044,
+            2.3411172274336e-05,
+            0.026513152600685517
+          ]
+        ]
+      },
+      "geometry": {
+        "type": "box",
+        "parameters": {
+          "half_size_x": 0.11039395332336427,
+          "half_size_y": 0.082677001953125,
+          "half_size_z": 0.2956696395874024,
+          "center_x": -0.05324395561218262,
+          "center_y": 0.00012699890136718545,
+          "center_z": 0.2550296401977539
+        }
+      },
+      "visual": {
+        "mesh": "frame.stl",
+        "mesh_scale": [
+          0.001,
+          0.001,
+          0.001
+        ],
+        "material": "frame_mat",
+        "rgba": [
+          0.36,
+          0.38,
+          0.42,
+          1.0
+        ]
+      },
+      "source": "SolidWorks Mass Properties: cad/solidworks/Frame_mass.txt",
+      "confidence": "CAD-derived",
+      "notes": "Frame rigid body includes the two Makita batteries and all parts fixed to the chassis. Wheels and forearm are excluded."
+    },
+    "left_wheel": {
+      "parent": "chassis",
+      "location": {
+        "frame": "base",
+        "xyz": [
+          0.0,
+          0.1397,
+          0.0
+        ],
+        "quaternion_wxyz": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mass": 0.9026488163,
+      "com": {
+        "frame": "body",
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "inertia": {
+        "frame": "body",
+        "about": "center_of_mass",
+        "matrix": [
+          [
+            0.003909665769814111,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0053933488127001555,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.003909665769814111
+          ]
+        ]
+      },
+      "geometry": {
+        "type": "cylinder",
+        "parameters": {
+          "radius": 0.1143,
+          "width": 0.049999999999799996
+        }
+      },
+      "visual": {
+        "mesh": "wheel.stl",
+        "mesh_scale": [
+          0.001,
+          0.001,
+          0.001
+        ],
+        "material": "wheel_mat",
+        "rgba": [
+          0.12,
+          0.12,
+          0.12,
+          1.0
+        ]
+      },
+      "source": "SolidWorks Mass Properties: cad/solidworks/Wheel_mass.txt",
+      "confidence": "CAD-derived",
+      "notes": "Lighter wheel. The visual mesh is full CAD width; the 0.05 m contact cylinder preserves the proven compliant-contact model."
+    },
+    "right_wheel": {
+      "parent": "chassis",
+      "location": {
+        "frame": "base",
+        "xyz": [
+          0.0,
+          -0.1397,
+          0.0
+        ],
+        "quaternion_wxyz": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mass": 0.9026488163,
+      "com": {
+        "frame": "body",
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "inertia": {
+        "frame": "body",
+        "about": "center_of_mass",
+        "matrix": [
+          [
+            0.003909665769814111,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0053933488127001555,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.003909665769814111
+          ]
+        ]
+      },
+      "geometry": {
+        "type": "cylinder",
+        "parameters": {
+          "radius": 0.1143,
+          "width": 0.049999999999799996
+        }
+      },
+      "visual": {
+        "mesh": "wheel.stl",
+        "mesh_scale": [
+          0.001,
+          0.001,
+          0.001
+        ],
+        "material": "wheel_mat",
+        "rgba": [
+          0.12,
+          0.12,
+          0.12,
+          1.0
+        ]
+      },
+      "source": "SolidWorks Mass Properties: cad/solidworks/Wheel_mass.txt",
+      "confidence": "CAD-derived",
+      "notes": "Second occurrence of the same lighter wheel rigid body."
+    },
+    "arm": {
+      "parent": "chassis",
+      "location": {
+        "frame": "base",
+        "xyz": [
+          -0.0036575999999999996,
+          0.0,
+          0.537972
+        ],
+        "quaternion_wxyz": [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mass": 1.1430527724000001,
+      "com": {
+        "frame": "body",
+        "xyz": [
+          0.042418,
+          0.0,
+          -0.12725399999999998
+        ]
+      },
+      "inertia": {
+        "frame": "body",
+        "about": "center_of_mass",
+        "matrix": [
+          [
+            0.01980585174408826,
+            0.0,
+            -0.003318533669887128
+          ],
+          [
+            0.0,
+            0.02101445351275085,
+            0.0
+          ],
+          [
+            -0.003318533669887128,
+            0.0,
+            0.0018436298166039599
+          ]
+        ]
+      },
+      "geometry": {
+        "type": "box",
+        "parameters": {
+          "half_size_x": 0.07357846641540527,
+          "half_size_y": 0.025399999618530275,
+          "half_size_z": 0.20682403564453125,
+          "center_x": 0.011671533584594728,
+          "center_y": 0.0,
+          "center_z": -0.11702597045898436,
+          "joint_axis_x": 0.0,
+          "joint_axis_y": -1.0,
+          "joint_axis_z": 0.0,
+          "lower_limit_deg": 0.0,
+          "upper_limit_deg": 120.0,
+          "initial_angle_deg": 0.0
+        }
+      },
+      "visual": {
+        "mesh": [
+          "forearm_part1.stl",
+          "forearm_part2.stl"
+        ],
+        "mesh_scale": [
+          0.001,
+          0.001,
+          0.001
+        ],
+        "material": "arm_mat",
+        "rgba": [
+          0.68,
+          0.6,
+          0.34,
+          1.0
+        ]
+      },
+      "source": "SolidWorks Mass Properties: cad/solidworks/Forearm_mass.txt",
+      "confidence": "CAD-derived",
+      "notes": "Complete moving forearm assembly. The STL was exported in CS_ARM while the forearm was straight down in the SolidWorks Home Position, so the MuJoCo zero-pose body quaternion is identity. Joint q=0 is straight down. Positive joint motion is about local -Y, with limits 0 to 120 degrees."
+    }
+  }
+}

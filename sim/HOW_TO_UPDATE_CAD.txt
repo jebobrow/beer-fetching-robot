@@ -1,0 +1,37 @@
+SOLIDWORKS CAD UPDATE
+=====================
+
+For an ordinary CAD change, overwrite only the affected files in CAD_UPDATE:
+
+    Frame_mass.txt / Frame.STL
+    Wheel_mass.txt / Wheel.STL
+    Forearm_mass.txt / Forearm.STL
+
+Then run:
+
+    UPDATE_CAD.bat
+
+or:
+
+    python -m scripts.update_cad
+
+The updater converts the SolidWorks report units to SI, updates mass/COM/full
+inertia tensors, copies visual meshes, splits an STL above MuJoCo's face limit,
+backs up the previous model, and runs checks.
+
+The payload is not part of SolidWorks. Its nominal mass, diameter, CS_ARM center,
+red color, and 1-10 lb viewer sweep are all in:
+
+    config\payload.json
+
+That file uses pounds and inches only. No duplicate meter values need editing.
+
+When CAD mass, COM, inertia, wheel radius, or a joint location changes, rebuild
+the two nominal 2 lb trajectories:
+
+    python -m scripts.move_forward --no-view
+    python -m scripts.lift_with_turn --no-view
+
+The balance script computes its nominal LQI gains each time it starts:
+
+    python -m scripts.balance

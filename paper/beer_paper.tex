@@ -1,0 +1,757 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,array,tikz,xcolor,caption}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{totalnumber}{4}
+\usetikzlibrary{arrows.meta,calc}
+\captionsetup{font=small,labelfont=bf}
+\newcommand{\code}[1]{\texttt{#1}}
+\definecolor{cblue}{HTML}{257DE0}\definecolor{corange}{HTML}{F47230}\definecolor{cgray}{HTML}{6B6B6B}
+
+\title{A Beer-Fetching Balancing Robot\\ (AKA: Personal Assistance Robot):\\ Balance Control and iLQR Motion Planning in MuJoCo}
+\author{James E. Bobrow$^{*}$ and Claude (Anthropic)}
+\date{\small Draft, December 2026}
+
+\begin{document}
+\maketitle
+{\renewcommand{\thefootnote}{*}\footnotetext{Professor Emeritus, Department of Mechanical and Aerospace
+Engineering, University of California, Irvine.}}
+
+\begin{abstract}
+This note describes a two-wheeled balancing robot with a one-joint arm, built to carry a small load,
+such as a drink, around a house and hand it to a person. The robot weighs 10.2\,kg, stands about
+0.7\,m tall on 9\,in wheels, and lifts a nominal 2\,lb (0.91\,kg) payload through $120^\circ$. Its
+model comes straight from the SolidWorks mass properties. Balance uses an LQI controller designed on a
+planar wheeled-pendulum model, with separate yaw and arm loops, running at 200\,Hz. In simulation it
+recovers from a $15^\circ$ initial tilt and a 40\,N shove. On gains designed for 2\,lb with the arm
+down, it can raise the arm to $90^\circ$ with payloads up to 5\,lb; heavier payloads held up make it
+fall. Larger motions are planned with iterative LQR (iLQR) on the full MuJoCo model, starting from
+the trajectory that the balance controller itself produces. For a 2\,m
+stop-to-stop move in 2.5\,s, iLQR cuts the cost by a factor of about 30{,}000 in 11 iterations and stops
+4.3\,mm short of the goal, where the balance controller alone overshoots by 0.61\,m. For a $90^\circ$ arm lift while
+turning in place by $180^\circ$ in 2\,s, the largest heading error falls from $15.3^\circ$ to
+$0.11^\circ$. Each optimization takes 2 to 4\,s on one processor core. Replayed with fixed gains on
+payloads from 1 to 10\,lb, the move never falls, but after the lift the robot falls with 7\,lb or
+more. Everything here is simulation; the robot is
+being built.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+A robot that fetches things in a home has to be narrow enough for doorways and kitchens, tall enough
+to reach a counter, and gentle enough to be near people. A two-wheeled balancing base meets the first
+two requirements with a small footprint: it needs no wide wheelbase to keep from tipping, because
+it never stops balancing. The price is that every motion of the arm, and every start and stop,
+disturbs the balance. A heavier payload shifts the center of mass and changes the lean the robot must
+hold.
+
+The robot in this note (Fig.~\ref{fig:robot}) is a test of that idea. Its job, as first conceived, was
+to bring the first author a beer; the same machine is a simple personal assistance robot. A tall frame
+carries the batteries and electronics between two 9\,in wheels. A forearm hinged at the top of the
+frame swings from straight down ($0^\circ$) to $120^\circ$ and carries the payload at its tip. The arm
+is driven through a crank by a lead-screw linear actuator, so it is strong but slow.
+
+The note covers:
+\begin{itemize}\itemsep0pt
+\item the CAD-based MuJoCo model and a planar model for balance design (Section~\ref{sec:model});
+\item the LQI balance controller with yaw and arm loops, and its response to pushes and payload
+  changes (Section~\ref{sec:balance});
+\item planning larger motions with iLQR on the full simulator step, including our first attempt with
+  analytic gradients and why we changed (Section~\ref{sec:ilqr});
+\item two planned motions, a 2\,m move and an arm lift while turning, and how they hold up when the
+  payload is not the one they were planned for (Section~\ref{sec:results});
+\item the contact model and how the results depend on it (Section~\ref{sec:sim}), and the hardware
+  being built (Section~\ref{sec:hw}).
+\end{itemize}
+All numbers in this note come from the scripts in the accompanying repository (Section~\ref{sec:files}).
+
+%=====================================================================
+\section{Related work}
+%=====================================================================
+\paragraph{Two-wheeled balancing robots.} JOE, by Grasser et al.~\cite{grasser2002}, showed a
+two-wheeled inverted pendulum balanced by state feedback on a linearized model, with decoupled
+pitch and yaw loops; Kim, Kim and Kwak~\cite{kim2005} derived the full nonholonomic dynamics of such a
+robot. Arndt et al.~\cite{arndt2011} balanced a four-wheeled vehicle on two of its wheels with an LQR
+design on a similar planar model. Golem Krang~\cite{stilman2010} put a torso and two arms on a balancing
+base and showed that such a robot can lift and push useful loads, which is the closest relative of
+the robot here.
+
+\paragraph{Personal assistance robots.} Toyota's Human Support Robot~\cite{yamamoto2019} and Hello
+Robot's Stretch~\cite{kemp2022} are mobile manipulators designed to fetch and carry in homes. Both
+stand on statically stable bases. A balancing base trades that stability for a smaller footprint
+and needs the kind of whole-body motion planning described here.
+
+\paragraph{Trajectory optimization.} Differential dynamic programming (DDP)~\cite{jacobson1970}
+improves a nominal trajectory using a local quadratic model of the value function. Keeping only first
+derivatives of the dynamics gives the iterative LQR (iLQR) of Li and Todorov~\cite{li2004} and the
+sequential linear quadratic (SLQ) algorithm of Sideris and Bobrow~\cite{sideris2005}, who showed that
+each iteration gives a descent direction and that the method is a Gauss--Newton method. Tassa, Erez
+and Todorov~\cite{tassa2012} ran iLQR on MuJoCo models in real time, with derivatives of the simulator
+step taken by finite differences, as we do here.
+
+\paragraph{Derivatives of the dynamics.} Gradient-based motion optimization needs derivatives of the
+equations of motion. Sohl and Bobrow~\cite{sohl2001} gave a recursive algorithm that evaluates the
+dynamics of branched chains, including underactuated ones, and differentiates it with respect to the
+inputs and parameters. Related analytic gradients produced optimal weightlifting motions for a PUMA
+762~\cite{wang2001}, other optimal motions~\cite{bobrow2001}, and Newton-type
+methods~\cite{lee2005}. Featherstone~\cite{featherstone2008} collects the standard recursive dynamics
+algorithms, and Carpentier and Mansard~\cite{carpentier2018} derived their analytic derivatives for
+modern software.
+
+\paragraph{Simulation.} We use MuJoCo~\cite{todorov2012}, whose soft, convex contact
+model~\cite{todorov2014} and parameters are described in its documentation~\cite{mujocodoc}.
+
+%=====================================================================
+\section{The robot and its model}\label{sec:model}
+%=====================================================================
+\begin{figure}[!tbp]
+\centering
+\begin{minipage}[b]{0.27\textwidth}\centering
+\includegraphics[width=\linewidth]{fig/robot_arm_down.jpg}\\[-1mm]{\small (a)}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.27\textwidth}\centering
+\includegraphics[width=\linewidth]{fig/robot_arm_up.jpg}\\[-1mm]{\small (b)}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.40\textwidth}\centering
+\begin{tikzpicture}[scale=0.9,>={Stealth[length=2.2mm]}]
+  \def\r{1.0}
+  \draw[cgray!60,line width=0.6pt] (-2.2,0) -- (2.6,0);
+  \coordinate (O) at (0,\r);
+  \draw[line width=2pt,black!80] (O) circle (\r);
+  \fill[black] (O) circle (0.07);
+  \coordinate (G) at ($(O)+(78:2.6)$);
+  \draw[cblue,line width=3pt] (O) -- ($(O)+(78:3.6)$);
+  \fill[corange] (G) circle (0.17);
+  \draw[dashed,cgray] (O) -- ++(0,3.4);
+  \draw[->,thin] ($(O)+(90:1.9)$) arc (90:78:1.9);
+  \node at ($(O)+(84:2.15)$) {\small $\theta$};
+  \node[right] at ($(G)+(0.15,0)$) {\small $M_b,\ I_b$};
+  \draw[<->,thin] ($(O)+(-12:0.35)$) -- node[right,pos=0.55]{\small $l$} ($(G)+(-12:0.35)$);
+  \draw[->,thick] (0.0,-0.35) -- (1.2,-0.35) node[right] {\small $x$};
+  \draw[->,thick,corange] ($(O)+(200:0.55)$) arc (200:320:0.55);
+  \node[corange] at ($(O)+(260:0.85)$) {\small $\tau$};
+  \node at (-1.45,\r) {\small $r$};
+  \draw[thin] (O) -- ($(O)+(180:\r)$);
+\end{tikzpicture}\\[-1mm]{\small (c)}
+\end{minipage}
+\caption{(a) The MuJoCo model with the arm down and (b) with the arm at $90^\circ$ after turning
+$180^\circ$; the red sphere is the 2\,lb payload. The visual meshes are the SolidWorks parts.
+(c) The planar model used for balance design: pitch $\theta$ (positive leaning forward), forward
+travel $x$, wheel torque $\tau$ acting between body and wheels.}
+\label{fig:robot}
+\end{figure}
+
+\subsection{Rigid bodies from CAD}
+The model has four rigid bodies: the frame (which includes the motors and batteries), two wheels, and
+the forearm. Their masses, centers of mass and inertia tensors are read from SolidWorks
+mass-property reports, converted to SI units, and written to a configuration file; a script repeats
+this whenever the CAD changes and checks that the model and the reports still agree. The SolidWorks
+meshes are used only for display. The payload is a 4\,in (102\,mm) sphere welded to the forearm; its
+mass can be changed in the simulator without changing anything else. Table~\ref{tab:params} lists the
+main values.
+
+\begin{table}[!tbp]
+\centering\small
+\caption{Main model parameters. The base frame is at the middle of the axle: $x$ forward, $y$ left,
+$z$ up. Lengths in the CAD are in inches; SI values are shown.}\label{tab:params}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Frame mass (includes motors, batteries, electronics) & 7.25\,kg \\
+Wheel mass, each; axial inertia, each & 0.903\,kg; 0.0054\,kg\,m$^2$ \\
+Forearm mass & 1.14\,kg \\
+Total mass without payload & 10.20\,kg \\
+Payload (nominal) & 0.907\,kg (2\,lb), 102\,mm sphere \\
+Payload center in the arm frame & 51\,mm forward, 394\,mm from the hinge \\
+Wheel radius $r$; track & 114.3\,mm (4.5\,in); 279.4\,mm (11\,in) \\
+Arm hinge above the axle & 538\,mm \\
+Arm range & $0^\circ$ (straight down) to $120^\circ$ \\
+Wheel motor limit; arm actuator limit (simulation) & 14\,N\,m; 200\,N\,m \\
+Reflected rotor inertia (armature), each wheel joint & 0.0032\,kg\,m$^2$ \\
+Simulation time step; integrator & 5\,ms; \code{implicitfast} \\
+Control period (balance loop and planned torques) & 5\,ms (200\,Hz) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Planar model for balance design}
+For the balance controller we lump the frame, the forearm at $0^\circ$ and the nominal payload into
+one body of mass $M_b=9.30$\,kg with its center of mass $l=0.203$\,m above the axle and pitch inertia
+$I_{b}=0.707$\,kg\,m$^2$ about the axle. Both wheels together have mass $M_w=1.81$\,kg and axial
+inertia $I_w=0.0108$\,kg\,m$^2$. Let $\theta$ be the pitch and $x=r(\phi+\theta)$ the forward travel,
+where $\phi$ is the mean wheel angle measured by the encoders relative to the body. With no slip, and
+$\tau$ the wheel torque, the equations linearized about upright are
+\begin{equation}\label{eq:wip}
+\begin{bmatrix} M + I_w/r^2 & M_b l\\ M_b l & I_b\end{bmatrix}
+\begin{bmatrix}\ddot x\\ \ddot\theta\end{bmatrix}
+=\begin{bmatrix}\tau/r\\ M_b g l\,\theta-\tau\end{bmatrix},\qquad M=M_b+M_w .
+\end{equation}
+Solving for the accelerations gives $\dot s = As + B\tau$ with $s=[x,\dot x,\theta,\dot\theta]^T$;
+the nonzero entries of $A$ are $A_{12}=A_{34}=1$, $A_{23}=-7.13$\,m/s$^2$ and $A_{43}=45.2$\,s$^{-2}$,
+and $B=[0,\ 1.65,\ 0,\ -5.82]^T$ (SI units). The open-loop poles are $0,0,\pm6.72$\,rad/s: a
+falling time constant of 0.15\,s. The model ignores the $-11$\,mm forward offset of the center of
+mass, which only shifts the balanced pitch.
+
+\subsection{Static balance and the arm}
+Raising the arm moves the center of mass forward, and the robot must lean back to keep it over the
+axle. Solving the full MuJoCo model for zero wheel torque and zero acceleration at each arm angle
+gives Fig.~\ref{fig:eq}: the balanced pitch goes from $+3.1^\circ$ with the arm down to $-7.0^\circ$
+at $90^\circ$ (most negative, $-7.6^\circ$, near $70^\circ$), and the arm holding torque from
+0.66\,N\,m to a maximum of 5.0\,N\,m near $70^\circ$. These equilibria are used to build the
+reference motions in Section~\ref{sec:ilqr}. The tires sink 1.95\,mm into the floor at rest.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/equilibrium.pdf}
+\caption{Static balance with the 2\,lb payload: chassis pitch and arm holding torque versus arm
+angle, from the full MuJoCo model.}
+\label{fig:eq}
+\end{figure}
+
+%=====================================================================
+\section{Balance control}\label{sec:balance}
+%=====================================================================
+\subsection{LQI on the planar model}
+The balance loop runs at 200\,Hz, the rate used on the first author's Raspberry Pi Pico balancing
+robot, so it is designed in discrete time with $\Delta t=5$\,ms. The torque computed from one set of measurements is applied
+over the next interval, and the design includes that one-sample delay. The state of the planar model
+is extended with the integral of position error,
+$s_a=[x-x^\ast,\ \dot x,\ \theta,\ \dot\theta,\ \int(x-x^\ast)dt]$, and sampled with a zero-order
+hold, $s_{a,k+1}=\Phi s_{a,k}+\Gamma\tau_{k-1}$, where $\tau_{k-1}$ is the torque being applied
+during interval $k$. With $\tau_{k-1}$ added to the state, the controller minimizes
+$\sum_k (s_{a,k}^TQs_{a,k} + R\tau_k^2)\,\Delta t$ with $Q=\operatorname{diag}(200,\,0.5,\,80,\,5,\,15)$
+and $R=0.5$. The gain is
+\begin{equation}
+\tau_k = -K s_{a,k}-k_\tau\tau_{k-1},\qquad K=[-22.90,\ -17.49,\ -48.98,\ -9.92,\ -5.09],\quad k_\tau=0.141 .
+\end{equation}
+Mapped to continuous time by $s=\ln z/\Delta t$, the closed-loop poles are $-20.3$, $-4.26$,
+$-2.11\pm1.79j$ and $-0.274$\,rad/s, plus one at $z=0$ from the delay. These are the poles of the
+continuous-time design with the same $Q$ and $R$, whose gains $[-24.58,\ -18.62,\ -50.09,\ -10.28,\
+-5.48]$ are 2 to 7\% larger: at 200\,Hz the sampling and the delay change the gains a little and leave
+the poles where they were. The gain is computed once, for the 2\,lb payload with the arm down, and is
+never changed. The MuJoCo model steps every 5\,ms as well, so each command is applied for one
+simulator step (Section~\ref{sec:timestep} explains this choice).
+
+Because~\eqref{eq:wip} lumps the two wheels, $\tau$ is the total torque on the axle, and each wheel
+motor is commanded $\tau/2$; we checked this by comparing the simulated response to a step in motor
+torque with the model's. Sending $\tau$ to each motor would double the loop gain. The loop stays
+stable with twice the gain, and the fast pole moves to $-54$\,rad/s, but the dominant pair becomes
+slower and less damped ($-1.51\pm1.61j$: $\omega_n=2.2$\,rad/s and $\zeta=0.69$, against $2.8$\,rad/s
+and $0.76$), so we use the design gain.
+
+\subsection{Yaw and arm loops}
+Heading is held by a differential torque added to one wheel and subtracted from the other,
+$\tau_\psi = k_p(\psi-\psi^\ast) + k_d\dot\psi$ with $k_p=5$\,N\,m/rad and $k_d=2$\,N\,m\,s/rad. The
+arm uses PD control plus the static holding torque computed from the CAD center of mass of the
+forearm and nominal payload,
+\begin{equation}
+\tau_A = 40\,(\theta_A^\ast-\theta_A) - 10\,\dot\theta_A + \tau_{g}(\theta_A),
+\end{equation}
+in N\,m with angles in radians. Both wheel commands are clipped at 14\,N\,m. The state can come from
+the simulator directly or from a Kalman filter on the planar model that fuses encoder and IMU
+readings, with the total applied wheel torque as its input. With the filter and simulated sensor
+noise, the 2\,lb push response below grows by about $2^\circ$ of pitch and 4\,cm of travel; with heavier
+payloads and the arm raised, the filter, whose model is the arm-down one, lowers the payload limit of
+the next section by 1\,lb.
+
+\subsection{Pushes and payload changes}
+Figure~\ref{fig:balance} shows the standard test with the 2\,lb payload. The robot starts tilted
+$15^\circ$ and catches itself with at most 9.7\,N\,m per wheel motor, below the 14\,N\,m limit. At
+3\,s a 40\,N push is applied for 0.15\,s with a 0.6\,m lever about the axle; the robot pitches
+$42^\circ$, travels 0.71\,m and returns. At 6\,s the arm is moved from $0^\circ$ to $90^\circ$ along a
+2\,s minimum-jerk path; the arm torque peaks at 4.9\,N\,m, and the robot leans back to the $-7.0^\circ$
+balance pitch of Fig.~\ref{fig:eq}. The test runs to 16\,s, 8\,s after the arm reaches $90^\circ$.
+
+Table~\ref{tab:balance} repeats the test with the payload changed in the simulator but the gains,
+gravity compensation and estimator left at their 2\,lb values. The push is not the problem: with the
+arm down, every payload from 1 to 20\,lb recovers from it. Raising the arm is. The robot holds the arm
+up with payloads up to 5\,lb, though the arm sags to $83^\circ$ because its gravity compensation is for
+2\,lb. From 6 to 15\,lb it falls within a few
+seconds of the arm reaching its final angle; 20\,lb stays up only because the arm sags to $44^\circ$.
+With the Kalman filter, with or without sensor noise, the limit is 4\,lb. A 10\,s test, used in an
+earlier draft of this note, ends before most of these falls.
+
+Raising a heavy payload changes the plant the gains were designed for. Lump the frame, the arm
+and a 5\,lb payload into one body: raising the arm from $0^\circ$ to $90^\circ$ moves its center of mass
+from 0.20 to 0.32\,m from the axle and raises its pitch inertia about the axle from 0.74 to
+2.0\,kg\,m$^2$. With 10\,lb, the arm up gives 0.38\,m and 3.2\,kg\,m$^2$. On the planar model with these values, the arm-down
+gains lose stability above an arm angle of $84^\circ$ with 4\,lb, $72^\circ$ with 6\,lb and $60^\circ$
+with 10\,lb. The full model, in which the arm is held by its PD loop rather than locked, tolerates a
+little more, but the trend is the same.
+
+The ramp also matters. If the arm target steps to $90^\circ$ at once, the PD loop answers with a
+64\,N\,m kick, and the robot falls with payloads of 5\,lb or more (4\,lb with the Kalman filter and
+sensor noise). The lead-screw actuator of Section~\ref{sec:hw} could not make such a step anyway.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.86\linewidth]{fig/balance.pdf}
+\caption{Balance test with the 2\,lb payload: $15^\circ$ initial tilt, a 40\,N push at 3\,s, and the
+arm moved to $90^\circ$ over 2\,s from 6\,s. Middle: position (blue) and arm angle (orange). Bottom:
+torque of each wheel motor (blue) and arm torque (orange).}
+\label{fig:balance}
+\end{figure}
+
+\begin{table}[!tbp]
+\centering\small
+\caption{Balance test with the payload changed and every gain left at its 2\,lb value, exact state.
+``Peak pitch'' is the largest pitch after the push and ``travel'' how far the push carries the robot,
+both with the arm still down. The last columns are at 16\,s, 8\,s after the arm reaches its
+target.}\label{tab:balance}
+\begin{tabular}{@{}rrrlrr@{}}
+\toprule
+Payload & Peak pitch & Travel & After the arm is raised & Final arm & Final pitch\\
+(lb) & (deg) & (m) & & (deg) & (deg)\\
+\midrule
+1  & 42.3 & 0.73 & holds & 92.6 & $-3.2$ \\
+2  & 41.6 & 0.71 & holds & 90.2 & $-7.0$ \\
+4  & 40.6 & 0.68 & holds & 85.5 & $-12.8$ \\
+5  & 40.2 & 0.66 & holds & 83.1 & $-15.4$ \\
+6  & 39.7 & 0.64 & falls at 13.5\,s & & \\
+7  & 39.3 & 0.63 & falls at 11.3\,s & & \\
+8  & 39.0 & 0.61 & falls at 10.8\,s & & \\
+10 & 38.3 & 0.58 & falls at 10.5\,s & & \\
+15 & 37.1 & 0.52 & falls at 13.1\,s & & \\
+20 & 36.2 & 0.47 & holds, arm sags & 43.6 & $-31.2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Planning larger motions with iLQR}\label{sec:ilqr}
+%=====================================================================
+\subsection{Why plan}
+The balance controller can also follow a moving reference: give it a smooth position or arm command
+and let it track. That works for small motions but not for fast ones, because the controller only
+reacts to errors after they appear. To drive forward, a balancing robot must first roll backward to
+tip its body forward, and to stop it must do the reverse. Tracking a 2\,m minimum-jerk move in
+2.5\,s, the LQI controller lags, overshoots the goal by up to 0.61\,m, and a quarter second after the
+reference stops is still 0.45\,m past it, pitched $11^\circ$ from balance (Fig.~\ref{fig:move}). Turning in place while lifting the arm, the yaw loop lags the
+heading command by up to $15.3^\circ$. Planning the whole motion ahead, with the full dynamics,
+removes these errors.
+
+\subsection{First attempt: analytic gradients}\label{sec:analytic}
+Our first plan was to compute the gradients of the dynamics analytically. The robot is a branched
+chain: a floating base with two wheels and an arm. The recursive dynamics and sensitivity algorithm
+of Sohl and Bobrow~\cite{sohl2001} evaluates the equations of motion of exactly this kind of system
+and, in the same recursion, their derivatives with respect to the joint positions, velocities and
+inputs. The same approach produced exact gradients for the optimal motions
+in~\cite{wang2001,bobrow2001,lee2005}; Featherstone's algorithms~\cite{featherstone2008} and their
+analytic derivatives~\cite{carpentier2018} are the modern equivalents. With those derivatives the
+linearization in~\eqref{eq:lin} below would come from the model rather than from repeated simulation.
+
+It did not work well here because the contact model cannot be differentiated explicitly. The
+recursive algorithm differentiates the rigid-body equations of motion, but MuJoCo finds the tire
+forces by solving a convex optimization problem at every step~\cite{todorov2014}. Those forces are
+not an explicit function of the state and inputs, so the analytic derivatives leave out how the
+contact forces change, and the robot moves and balances only through those forces.
+
+We therefore linearize the simulator step itself by finite differences. Whatever the alternative,
+this has two properties that matter here. The Jacobians describe exactly the map that each trial
+rollout uses: the implicit integrator, the soft tire contact, joint damping and friction, and the
+actuator limits are all included. And nothing has to be derived again when the CAD changes. The
+price is computing time: with centered differences, each knot point costs $2(2n_v+n_u)=42$ extra
+simulator steps, about 23{,}000 per linearization of the 2\,m move. That is still only a few seconds
+in total (Section~\ref{sec:results}).
+
+\subsection{Formulation}
+The MuJoCo step is a map $x_{k+1}=F(x_k,u_k)$ with time step $\Delta t=5$\,ms, the period of the
+controller, so each planned torque is held for one step, as the robot holds each command between
+controller ticks. The state holds the
+free-base position and orientation quaternion, the two wheel angles and the arm angle, and their
+nine velocities; the input is $u=[\tau_L,\tau_R,\tau_A]^T$. Orientation differences are taken in the
+tangent space, so a state difference $x\ominus\bar x$ has $n_x=2n_v=18$ components. The cost is
+\begin{equation}
+J=\sum_{k=0}^{N-1}\tfrac12\big(e_k^TQe_k+v_k^TR_kv_k\big)+\tfrac12 e_N^TQ_fe_N,\qquad
+e_k=x_k\ominus x^{\rm ref}_k,\quad v_k=u_k-u^{\rm ref}_k .
+\end{equation}
+The reference is a minimum-jerk interpolation, $s(\rho)=10\rho^3-15\rho^4+6\rho^5$, of position, arm
+angle and heading, with the balanced pitch and arm holding torque of Fig.~\ref{fig:eq} interpolated
+along it. It is kinematically and statically sensible but does not satisfy the dynamics, which is why
+the pitch reference does not show the lean needed to accelerate.
+
+\paragraph{Seed.} The robot is unstable, so an open-loop torque guess falls over long before it can
+be improved. The first nominal trajectory $\{\bar x_k,\bar u_k\}$ is therefore a closed-loop rollout
+of the LQI, yaw and arm controllers tracking the reference, with the torques they actually applied
+recorded. It satisfies $\bar x_{k+1}=F(\bar x_k,\bar u_k)$ exactly.
+
+\paragraph{Linearization.} Along the nominal trajectory,
+\begin{equation}\label{eq:lin}
+\delta x_{k+1}\approx A_k\,\delta x_k+B_k\,\delta u_k,\qquad
+A_k=\frac{\partial F}{\partial x}\Big|_{\bar x_k,\bar u_k},\quad
+B_k=\frac{\partial F}{\partial u}\Big|_{\bar x_k,\bar u_k},
+\end{equation}
+computed with MuJoCo's \code{mjd\_transitionFD} by centered differences with step
+$\epsilon=10^{-6}$. While differencing, the contact solver runs a fixed 20 iterations with zero tolerance, so every perturbed
+step does the same work.
+
+\paragraph{Backward pass.} With $V_x$ and $V_{xx}$ the gradient and Hessian of the value function at
+step $k+1$ (starting from $Q_fe_N$ and $Q_f$),
+\begin{equation}
+\begin{aligned}
+Q_x&=Qe_k+A_k^TV_x, & Q_u&=R_kv_k+B_k^TV_x,\\
+Q_{xx}&=Q+A_k^TV_{xx}A_k, & Q_{ux}&=B_k^TV_{xx}A_k,\qquad Q_{uu}=R_k+B_k^TV_{xx}B_k,
+\end{aligned}
+\end{equation}
+and the control correction $\delta u_k=k_k+K_k\,\delta x_k$ has
+$k_k=-(Q_{uu}+\lambda I)^{-1}Q_u$ and $K_k=-(Q_{uu}+\lambda I)^{-1}Q_{ux}$. The regularization
+$\lambda$ starts at 0.01 and is multiplied by 10 when the backward pass fails and by 0.3 after a
+successful step. Second derivatives of $F$ are dropped: this is the Gauss--Newton form, the same
+iteration as SLQ~\cite{sideris2005}.
+
+\paragraph{Forward pass.} Each trial is a full nonlinear rollout,
+\begin{equation}
+u_k=\operatorname{sat}\!\big(\bar u_k+\alpha k_k+K_k(x_k\ominus\bar x_k)\big),\qquad x_{k+1}=F(x_k,u_k),
+\end{equation}
+for $\alpha=1,\,0.5,\,0.25,\,0.1,\ldots,0.001$; the first $\alpha$ that lowers $J$ is accepted, and
+the trial's states and applied torques become the new nominal. A trial that pitches past $75^\circ$
+is rejected. Because every accepted trajectory is a real rollout, it is dynamically feasible, and
+replaying its stored torques open loop reproduces it exactly. The feedback term $K_k\delta x_k$ keeps
+trials near the trajectory about which the model was linearized, which matters for an unstable
+robot. The iteration stops when the relative cost change falls below $10^{-6}$ (move) or $10^{-5}$
+(lift).
+
+\paragraph{Weights.} Table~\ref{tab:weights} lists the main weights. Running weights are multiplied
+by $\Delta t=5$\,ms. For the move, the control weight ramps quadratically to 100 times its value over the
+final 0.25\,s hold, so the torques settle toward the balanced command before the robot is handed back
+to the balance controller.
+
+\begin{table}[!tbp]
+\centering\small
+\caption{Main iLQR weights (diagonal entries; running weights are multiplied by $\Delta t$). Full lists
+are in the configuration files.}\label{tab:weights}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{2\,m move} & \multicolumn{2}{c}{lift and turn}\\
+ & running & terminal & running & terminal\\
+\midrule
+forward position & 2 & 6000 & 2 & 160\\
+pitch & 40 & 15000 & 500 & 40000\\
+heading & 150 & 3000 & 150 & 12000\\
+arm angle & 250 & 5000 & 250 & 20000\\
+forward velocity & 1 & 10000 & 1 & 40\\
+pitch rate & 8 & 10000 & 30 & 1200\\
+arm rate & 8 & 3000 & 8 & 320\\
+wheel torques; arm torque & \multicolumn{2}{c}{0.02; 0.004} & \multicolumn{2}{c}{0.02; 0.004}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What runs on the robot}
+The optimizer produces time-varying gains $K_k$, but the runtime controller does not use them. It
+applies the planned torques as feedforward and corrects with the same constant LQI gain and the same
+arm and yaw PD gains as the balance controller, all tracking the planned states:
+\begin{equation}
+u_k=\bar u_k+u_{\rm fb}\big(x_k-\bar x_k;\ K,\ k_{p,\psi},k_{d,\psi},k_{p,A},k_{d,A}\big).
+\end{equation}
+Both run at 200\,Hz, and the feedback, as in the balance loop, is applied one interval after the
+measurements it uses. Using the fixed gains is a deliberate test of robustness: when the payload in
+the simulator differs from the 2\,lb used for planning, nothing in the controller knows. On hardware, the time-varying
+$K_k$ with a state estimator would be the natural next step.
+
+%=====================================================================
+\section{Planned motions}\label{sec:results}
+%=====================================================================
+\subsection{A 2\,m move}
+The robot starts balanced with the arm down, holds for 0.25\,s under the balance controller, moves
+2\,m in 2.5\,s (peak reference speed 1.5\,m/s), and holds for a final 0.25\,s; iLQR optimizes the last
+2.75\,s, 550 control intervals. Figure~\ref{fig:move} compares the result with the seed. The first
+iteration cuts the cost from 170{,}256 to 12.2; eleven accepted iterations bring it to 5.36 in about 3\,s
+(Fig.~\ref{fig:cost}). The planned motion begins with a 5\,ms backward kick at the 14\,N\,m motor
+limit that tips the body forward, leans forward up to $19^\circ$ while accelerating and back to
+$-11^\circ$ while braking, and ends 4.3\,mm short of the goal with a pitch error of $0.05^\circ$ and
+almost no velocity. At the end of the hold the wheel torques are still 0.80\,N\,m from their balanced
+value of zero; the balance controller takes over from there.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.78\linewidth]{fig/move_forward.pdf}\\[1mm]
+\includegraphics[width=0.78\linewidth]{fig/move_strip.jpg}
+\caption{The 2\,m move: LQI tracking of the reference (the iLQR seed) and the iLQR result. Dotted
+vertical lines mark the start of the move and the start of the final hold. Bottom: the iLQR motion at
+0.25, 0.9, 1.5, 2.1 and 2.75\,s, seen from the side with the camera following the robot.}
+\label{fig:move}
+\end{figure}
+
+\subsection{Lifting the arm while turning}
+Here the robot lifts the arm from $0^\circ$ to $90^\circ$ while turning in place by $180^\circ$, both
+in 2\,s, after a 0.5\,s hold; the balance controller then settles it for 1\,s. iLQR optimizes the
+2\,s move, 400 control intervals. The seed already lifts the arm well, but its heading lags by up to
+$15.3^\circ$. Seven iterations in about 2\,s cut the cost from 116.6 to 0.405 and the largest heading error to
+$0.11^\circ$ (Fig.~\ref{fig:lift}). The arm error grows slightly, from $0.66^\circ$ to $0.74^\circ$,
+which the weights allow; the peak arm torque is 5.3\,N\,m and the peak wheel torque 2.2\,N\,m. After
+settling, arm, pitch and heading are within $0.20^\circ$ of their targets.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.86\linewidth]{fig/lift_turn.pdf}\\[1mm]
+\includegraphics[width=0.86\linewidth]{fig/lift_strip.jpg}
+\caption{Lifting the arm to $90^\circ$ while turning $180^\circ$. Bottom right: arm torque (solid) and
+the differential wheel torque that turns the robot (dashed, iLQR). Bottom: the iLQR motion at 0.5,
+1.0, 1.5, 2.0 and 2.5\,s.}
+\label{fig:lift}
+\end{figure}
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.46\linewidth]{fig/cost_history.pdf}
+\caption{iLQR cost after each accepted iteration, relative to the seed.}
+\label{fig:cost}
+\end{figure}
+
+\subsection{When the payload is not 2\,lb}
+Both motions were planned for 2\,lb. Figure~\ref{fig:sweep} and Table~\ref{tab:sweep} replay them with
+the runtime controller of Section~\ref{sec:ilqr} on payloads from 1 to 10\,lb, nothing else changed,
+and then hold the final state for 5\,s more with the same controller. Tracking errors grow roughly
+in proportion to the payload error. The move never falls: the robot ends 1.9\,cm short at 1\,lb and
+8.2\,cm long at 10\,lb, and the hold brings every case to within about 2\,cm of the goal. The lift also
+finishes at every payload, with the arm sagging at the heavier ones because its gravity compensation
+is for 2\,lb. But it ends with the arm up, and, as in Section~\ref{sec:balance}, the arm-down gains
+cannot hold a heavy payload there: with 7\,lb or more the robot falls 1.5 to 4.3\,s into the hold.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig/payload_sweep.pdf}
+\caption{The two planned motions replayed with payloads from 1 to 10\,lb, with the plan, gains and
+gravity compensation all for 2\,lb (dotted line). Errors are during the planned motion; after the lift
+the robot falls in the hold from 7\,lb up. Left: largest pitch error from the planned pitch.
+Right: largest position error.}
+\label{fig:sweep}
+\end{figure}
+
+\begin{table}[!tbp]
+\centering\small
+\caption{Planned motions with the wrong payload. Errors are the largest differences from the plan
+during the motion; ``end'' values are at the end of the planned trajectory; ``hold'' is the 5\,s that
+follows.}\label{tab:sweep}
+\begin{tabular}{@{}r rrr rrrl@{}}
+\toprule
+ & \multicolumn{3}{c}{2\,m move} & \multicolumn{4}{c}{lift and turn}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-8}
+Payload & pitch err. & position err. & end $x$ & pitch err. & heading err. & end arm & hold\\
+(lb) & (deg) & (cm) & (m) & (deg) & (deg) & (deg) & \\
+\midrule
+1  & 1.5  & 3.2  & 1.981 & 5.8  & 1.1  & 92.4 & holds\\
+2  & 0.26 & 1.0  & 1.995 & 0.09 & 0.31 & 90.0 & holds\\
+4  & 2.3  & 6.7  & 2.022 & 9.5  & 1.1  & 85.2 & holds\\
+6  & 4.2  & 11.6 & 2.045 & 16.7 & 2.5  & 80.4 & holds\\
+8  & 5.7  & 15.6 & 2.065 & 22.6 & 3.8  & 76.0 & falls\\
+10 & 6.9  & 19.4 & 2.082 & 29.1 & 4.9  & 72.6 & falls\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{The MuJoCo simulation}\label{sec:sim}
+%=====================================================================
+\subsection{Model}
+A script writes the MJCF model from the CAD configuration. The chassis is a free body; the frame is
+fixed to it; the wheels and arm are hinge joints driven by torque actuators with the limits of
+Table~\ref{tab:params}. Each wheel joint has damping 0.05\,N\,m\,s/rad, Coulomb friction loss
+0.10\,N\,m and an armature of 0.0032\,kg\,m$^2$ for the reflected rotor inertia; the arm joint has
+damping 0.1\,N\,m\,s/rad and hard limits at $0^\circ$ and $120^\circ$. The 200\,N\,m arm limit stands
+in for the stiff, slow lead-screw drive; it is not a motor rating (Section~\ref{sec:hw}). An IMU site
+on the frame provides gyroscope and accelerometer readings, and the joints provide encoder angles and
+rates.
+
+\subsection{Contact model}
+Only two cylinders, one per wheel, touch the floor; the meshes do not collide. The settings are:
+\begin{itemize}\itemsep0pt
+\item \code{condim="3"}: normal force and two directions of sliding friction; sliding coefficient
+  1.5.
+\item \code{solref="-17500 -370"}: negative values give the tire a direct stiffness of 17{,}500\,N/m
+  and damping of 370\,N\,s/m, calibrated for the inflated tires.
+\item \code{solimp="0 0.99 0.0127 0.5 2"}: the constraint impedance rises smoothly from 0 at first
+  touch to 0.99 at 12.7\,mm (0.5\,in) of penetration. Starting at zero makes the contact force grow
+  smoothly from first touch.
+\item \code{noslip\_iterations="0"}: MuJoCo's no-slip post-processor is off.
+\end{itemize}
+The last two choices were made so that finite differences of the step stay smooth while the robot
+turns in place and swings the arm.
+
+\subsection{Sensitivity}
+Table~\ref{tab:variants} reruns both optimizations with one setting changed at a time. The
+finite-difference settings matter little: forward instead of centered differences, a larger step, or
+letting the contact solver stop at its own tolerance all reach the same costs to three figures
+(forward differences take about 25\% less time). The contact settings matter. With the no-slip
+post-processor on, the move still converges, but to a higher cost and with three times as many trial
+rollouts, and the lift ends at 2.5 times the baseline cost. With a hard contact onset the move is
+fine, but the lift stalls at about 29 times the baseline cost: entries of the finite-difference $A_k$
+reach $1.6\times10^6$, about 80 times the largest with the soft onset. With a 1\,ms simulator step
+these two cases did worse still (Section~\ref{sec:timestep}).
+
+\begin{table}[!tbp]
+\centering\small
+\caption{Optimizations with one setting changed. Cost: seed $\to$ final; ``steps'': accepted
+iterations; ``trials'': forward rollouts. The physics changes
+in the last two rows, so their seed costs differ. $d_0$ is the first \code{solimp} value.}\label{tab:variants}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{2\,m move} & \multicolumn{2}{c}{lift and turn}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Change & cost & steps / trials & cost & steps / trials\\
+\midrule
+None (baseline) & 170{,}256 $\to$ 5.364 & 11 / 29 & 116.6 $\to$ 0.405 & 7 / 15\\
+Forward differences & 170{,}256 $\to$ 5.364 & 11 / 29 & 116.6 $\to$ 0.405 & 7 / 15\\
+Difference step $10^{-4}$ & 170{,}256 $\to$ 5.364 & 11 / 32 & 116.6 $\to$ 0.405 & 8 / 20\\
+Solver to its own tolerance & 170{,}256 $\to$ 5.364 & 11 / 29 & 116.6 $\to$ 0.405 & 9 / 22\\
+No-slip post-processor on & 182{,}061 $\to$ 6.022 & 15 / 92 & 199.9 $\to$ 1.026 & 10 / 50\\
+Hard contact onset ($d_0=0.9$) & 181{,}404 $\to$ 5.221 & 9 / 23 & 282.1 $\to$ 11.67 & 8 / 65\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Time step}\label{sec:timestep}
+MuJoCo steps the model every 5\,ms, the controller's period, so each command is applied for exactly
+one simulator step, and each control interval is linearized with one \code{mjd\_transitionFD} call.
+We also ran everything with a 1\,ms step, holding each command for five steps and chaining the
+Jacobians of the five steps into one per interval. The results barely change. With 2\,lb the push of
+Fig.~\ref{fig:balance} pitches the robot $42.0^\circ$ instead of $41.6^\circ$, with the same 0.71\,m
+of travel; the payload limit with the arm up is the same 5\,lb (4\,lb with the Kalman filter); the
+planned move reaches a cost of 5.39 instead of 5.36 and stops the same 4.3\,mm short; the lift reaches
+0.407 instead of 0.405; and the lift replay falls in the hold from 7\,lb up in both. The one clear
+difference is in Table~\ref{tab:variants}: with the 1\,ms step, the no-slip move and the hard-onset
+lift made no progress at all, because many of their trial rollouts fell. We suspect that chaining the
+Jacobians of five steps compounds the roughness of the contact, but we have not tested this further. The
+5\,ms step also makes each optimization about four times faster.
+
+A 1\,ms step resolves the tire contact more finely, so in principle it is the more accurate
+simulation. We use 5\,ms because the difference is small next to the modeling errors we expect on
+the real robot. The CAD mass properties, the tire stiffness, damping and friction, the motor torque
+constants and drive dynamics, and the sensor delays will all differ from the model by at least as
+much as the two simulations differ from each other. All of the numbers in this note are therefore
+approximate; the margins it reports, such as the 5\,lb payload limit with the arm up, are estimates to
+be checked on the hardware.
+
+%=====================================================================
+\section{Hardware}\label{sec:hw}
+%=====================================================================
+The robot is being built; this section describes the CAD design as it
+stands.
+
+\paragraph{Wheels and drive.} The frame model includes two RobStride RS00 actuators, compact
+quasi-direct-drive motors with a 10:1 planetary reduction and a 14\,N\,m peak
+torque~\cite{rs00}; that peak is the wheel torque limit used in the simulation. The wheels are 9\,in
+(229\,mm) balloon tires.
+
+\paragraph{Arm.} The forearm is driven through a 3\,in crank by a NEMA~23 stepper linear actuator
+(StepperOnline 23N30S4004GG5-250RS: 4\,A per phase, 2.54\,mm lead, 250\,mm screw)~\cite{stepperonline}.
+The lead screw makes the arm strong and, without power, hard to back-drive, which is why the
+simulation uses a high torque limit. It also makes the arm slow. The planned lift peaks at
+$85^\circ$/s at the arm; whether the screw can turn fast enough depends on the crank's moment arm
+over the stroke and should be checked on the bench before the 2\,s lift is tried. A slower lift is
+easy to plan with the same scripts.
+
+\paragraph{Sensing and computing.} The controller needs pitch and pitch rate from an IMU on the frame,
+wheel angles and rates from the motor encoders, and the arm angle. Mapping and navigation, so the
+robot can find the kitchen, are being developed separately on a small differential-drive test robot
+with a scanning lidar, a Raspberry Pi Pico and a PC running a SLAM back end.
+
+%=====================================================================
+\section{Limitations and next steps}
+%=====================================================================
+\begin{itemize}\itemsep0pt
+\item \textbf{No hardware results yet.} Every number here is from simulation, and approximate
+  (Section~\ref{sec:timestep}).
+\item \textbf{Arm commands.} With a heavy payload, an instant arm step knocks the robot over
+  (Section~\ref{sec:balance}); arm targets have to be ramped, as the planned motions do.
+\item \textbf{Torque spikes.} The plans have no penalty on the rate of change of torque, and the 2\,m
+  move starts with a 5\,ms kick at the motor limit. Real motors have current-loop and supply
+  limits; a torque-rate penalty or a smoother handoff would help.
+\item \textbf{Arm actuator.} The lead-screw drive is modeled as a torque source with a 200\,N\,m
+  limit; its speed limit and the crank geometry are not modeled.
+\item \textbf{Payload limit with the arm up.} The balance gains are designed with the arm down, so
+  with the arm raised to $90^\circ$ the robot holds payloads only up to 5\,lb, or 4\,lb with the Kalman
+  filter (Section~\ref{sec:balance}). In a quick test, gains tabulated against arm angle from the same
+  2\,lb planar model (an option in the code, off for every result here) kept the robot up in the
+  balance test from 1 to 20\,lb with the exact state, though the arm still sags with heavy payloads.
+\item \textbf{Fixed gains.} The runtime controller ignores the time-varying iLQR gains, and the arm's
+  gravity compensation assumes 2\,lb. Estimating the payload mass, for example from the arm holding
+  torque, and updating the compensation would remove most of the arm sag in
+  Tables~\ref{tab:balance} and~\ref{tab:sweep}.
+\item \textbf{Contact.} The tire model is a calibrated spring--damper; the floor's real friction and
+  the tire's rolling resistance are unknown.
+\end{itemize}
+
+%=====================================================================
+\section{Files}\label{sec:files}
+%=====================================================================
+\sloppy
+The repository holds the simulator (CAD-derived model, balance controller, iLQR planner and the three
+viewer scripts \code{balance}, \code{move\_forward} and \code{lift\_with\_turn}), its tests, the CAD
+mass reports and meshes, the analysis scripts that produce every number, table and figure in this
+note (\code{analysis/run\_all.py} runs them all in a few minutes), and the paper source. The scripts need Python 3 with \code{mujoco}, \code{numpy}, \code{scipy}
+and \code{matplotlib}. The results in this note were computed with MuJoCo 4.1.
+
+\section*{Author contributions}
+J.~E. Bobrow designed the robot and its CAD model, developed the MuJoCo simulation, the controllers
+and the iLQR planner, and directed this work. Claude Opus~5.5 (Anthropic), an AI model, wrote the
+text and the analysis scripts, ran the simulations behind the tables and figures, and checked every
+reference against the publisher's or archive's record. J.~E. Bobrow reviewed the paper and takes
+responsibility for its content.
+
+\begin{thebibliography}{99}\small
+\bibitem{grasser2002} F.~Grasser, A.~D'Arrigo, S.~Colombi, and A.~C. Rufer, ``JOE: A mobile, inverted
+  pendulum,'' \emph{IEEE Trans. Industrial Electronics}, vol.~49, no.~1, pp.~107--114, 2002,
+  doi:10.1109/41.982254.
+\bibitem{kim2005} Y.~Kim, S.~H. Kim, and Y.~K. Kwak, ``Dynamic analysis of a nonholonomic two-wheeled
+  inverted pendulum robot,'' \emph{J. Intelligent and Robotic Systems}, vol.~44, no.~1, pp.~25--46,
+  2005, doi:10.1007/s10846-005-9022-4.
+\bibitem{arndt2011} D.~Arndt, J.~E. Bobrow, S.~Peters, K.~Iagnemma, and S.~Dubowsky, ``Two-wheel
+  self-balancing of a four-wheeled vehicle,'' \emph{IEEE Control Systems Magazine}, vol.~31, no.~2,
+  pp.~29--37, 2011, doi:10.1109/MCS.2010.939941.
+\bibitem{stilman2010} M.~Stilman, J.~Olson, and W.~Gloss, ``Golem Krang: Dynamically stable humanoid
+  robot for mobile manipulation,'' in \emph{Proc. IEEE Int. Conf. Robotics and Automation (ICRA)},
+  2010, pp.~3304--3309, doi:10.1109/ROBOT.2010.5509593.
+\bibitem{yamamoto2019} T.~Yamamoto, K.~Terada, A.~Ochiai, F.~Saito, Y.~Asahara, and K.~Murase,
+  ``Development of Human Support Robot as the research platform of a domestic mobile manipulator,''
+  \emph{ROBOMECH Journal}, vol.~6, art.~4, 2019, doi:10.1186/s40648-019-0132-3.
+\bibitem{kemp2022} C.~C. Kemp, A.~Edsinger, H.~M. Clever, and B.~Matulevich, ``The design of Stretch:
+  A compact, lightweight mobile manipulator for indoor human environments,'' in \emph{Proc. IEEE Int.
+  Conf. Robotics and Automation (ICRA)}, 2022, pp.~3150--3157, doi:10.1109/ICRA46639.2022.9811922.
+\bibitem{jacobson1970} D.~H. Jacobson and D.~Q. Mayne, \emph{Differential Dynamic Programming}. New
+  York: American Elsevier, 1970.
+\bibitem{li2004} W.~Li and E.~Todorov, ``Iterative linear quadratic regulator design for nonlinear
+  biological movement systems,'' in \emph{Proc. 1st Int. Conf. Informatics in Control, Automation and
+  Robotics (ICINCO)}, 2004, pp.~222--229, doi:10.5220/0001143902220229.
+\bibitem{sideris2005} A.~Sideris and J.~E. Bobrow, ``An efficient sequential linear quadratic
+  algorithm for solving nonlinear optimal control problems,'' \emph{IEEE Trans. Automatic Control},
+  vol.~50, no.~12, pp.~2043--2047, 2005, doi:10.1109/TAC.2005.860248.
+\bibitem{tassa2012} Y.~Tassa, T.~Erez, and E.~Todorov, ``Synthesis and stabilization of complex
+  behaviors through online trajectory optimization,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intelligent
+  Robots and Systems (IROS)}, 2012, pp.~4906--4913, doi:10.1109/IROS.2012.6386025.
+\bibitem{sohl2001} G.~A. Sohl and J.~E. Bobrow, ``A recursive multibody dynamics and sensitivity
+  algorithm for branched kinematic chains,'' \emph{ASME J. Dynamic Systems, Measurement, and Control},
+  vol.~123, no.~3, pp.~391--399, 2001, doi:10.1115/1.1376121.
+\bibitem{wang2001} C.-Y.~E. Wang, W.~K. Timoszyk, and J.~E. Bobrow, ``Payload maximization for open
+  chained manipulators: Finding weightlifting motions for a Puma 762 robot,'' \emph{IEEE Trans.
+  Robotics and Automation}, vol.~17, no.~2, pp.~218--224, 2001.
+\bibitem{bobrow2001} J.~E. Bobrow, B.~Martin, G.~Sohl, E.~C. Wang, F.~C. Park, and J.~Kim, ``Optimal
+  robot motions for physical criteria,'' \emph{J. Robotic Systems}, vol.~18, no.~12, pp.~785--795,
+  2001.
+\bibitem{lee2005} S.-H. Lee, J.~Kim, F.~C. Park, M.~Kim, and J.~E. Bobrow, ``Newton-type algorithms for
+  dynamics-based robot movement optimization,'' \emph{IEEE Trans. Robotics}, vol.~21, no.~4,
+  pp.~657--667, 2005, doi:10.1109/TRO.2004.842336.
+\bibitem{featherstone2008} R.~Featherstone, \emph{Rigid Body Dynamics Algorithms}. New York: Springer,
+  2008.
+\bibitem{carpentier2018} J.~Carpentier and N.~Mansard, ``Analytical derivatives of rigid body dynamics
+  algorithms,'' in \emph{Proc. Robotics: Science and Systems XIV}, 2018, doi:10.15607/RSS.2018.XIV.038.
+\bibitem{todorov2012} E.~Todorov, T.~Erez, and Y.~Tassa, ``MuJoCo: A physics engine for model-based
+  control,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2012,
+  pp.~5026--5033, doi:10.1109/IROS.2012.6386109.
+\bibitem{todorov2014} E.~Todorov, ``Convex and analytically-invertible dynamics with contacts and
+  constraints: Theory and implementation in MuJoCo,'' in \emph{Proc. IEEE Int. Conf. Robotics and
+  Automation (ICRA)}, 2014, pp.~6054--6061, doi:10.1109/ICRA.2014.6907751.
+\bibitem{mujocodoc} MuJoCo documentation, ``Computation'' and ``XML Reference'' chapters (contact
+  parameters \code{solref}, \code{solimp}, \code{condim}, \code{noslip\_iterations}; derivatives,
+  \code{mjd\_transitionFD}), \url{https://mujoco.readthedocs.io}.
+\bibitem{rs00} RobStride 00 actuator product data (Seeed Studio product page and datasheet),
+  \url{https://www.seeedstudio.com/Robostride-00-Actuator-p-6664.html}, accessed December 2026.
+\bibitem{stepperonline} StepperOnline, drawing and specifications for stepper motor
+  23N30S4004GG5-250RS, dated 8/26/2022.
+\end{thebibliography}
+\end{document}

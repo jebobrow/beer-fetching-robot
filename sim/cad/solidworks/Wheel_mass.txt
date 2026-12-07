@@ -1,0 +1,32 @@
+Mass properties of wheel
+     Configuration: Default
+     Coordinate system: CS_Wheel
+
+Mass = 1.99 pounds
+
+Volume = 53.87 cubic inches
+
+Surface area = 470.78 square inches
+
+Center of mass: ( inches )
+	X = 0.00
+	Y = 0.00
+	Z = 0.00
+
+Principal axes of inertia and principal moments of inertia: ( pounds * square inches )
+Taken at the center of mass.
+	 Ix = ( 0.00,  0.00, -1.00)   	Px = 13.36
+	 Iy = ( 1.00,  0.00,  0.00)   	Py = 13.36
+	 Iz = ( 0.00, -1.00,  0.00)   	Pz = 18.43
+
+Moments of inertia: ( pounds * square inches )
+Taken at the center of mass and aligned with the output coordinate system. (Using positive tensor notation.)
+	Lxx = 13.36	Lxy = 0.00	Lxz = 0.00
+	Lyx = 0.00	Lyy = 18.43	Lyz = 0.00
+	Lzx = 0.00	Lzy = 0.00	Lzz = 13.36
+
+Moments of inertia: ( pounds * square inches )
+Taken at the output coordinate system. (Using positive tensor notation.)
+	Ixx = 13.36	Ixy = 0.00	Ixz = 0.00
+	Iyx = 0.00	Iyy = 18.43	Iyz = 0.00
+	Izx = 0.00	Izy = 0.00	Izz = 13.36

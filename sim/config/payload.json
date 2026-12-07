@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "tip_payload",
+  "description": "One nominal 2 lb tip payload is used to compute all gains and trajectories. The viewer changes only the simulated payload mass in 1 lb steps; gains and saved torques remain nominal.",
+  "nominal_mass_lb": 2.0,
+  "mass_step_lb": 1.0,
+  "minimum_mass_lb": 1.0,
+  "maximum_mass_lb": 10.0,
+  "diameter_in": 4.0,
+  "center_arm_frame_in": [
+    2.0,
+    0.0,
+    -15.5
+  ],
+  "rgba": [
+    1.0,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "collision_enabled": true
+}

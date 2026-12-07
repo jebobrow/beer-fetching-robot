@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "base_frame": {
+    "name": "CS_BASE",
+    "x": "forward",
+    "y": "left",
+    "z": "up"
+  },
+  "mesh_units": "millimeter",
+  "mesh_scale_to_meters": [
+    0.001,
+    0.001,
+    0.001
+  ],
+  "joint_centers_relative_to_CS_BASE": {
+    "left_wheel": {
+      "inch": [
+        0.0,
+        5.5,
+        0.0
+      ],
+      "meters": [
+        0.0,
+        0.1397,
+        0.0
+      ]
+    },
+    "right_wheel": {
+      "inch": [
+        0.0,
+        -5.5,
+        0.0
+      ],
+      "meters": [
+        0.0,
+        -0.1397,
+        0.0
+      ]
+    },
+    "arm": {
+      "inch": [
+        -0.144,
+        0.0,
+        21.18
+      ],
+      "meters": [
+        -0.0036575999999999996,
+        0.0,
+        0.537972
+      ]
+    }
+  },
+  "joint_axes": {
+    "left_wheel": {
+      "base_xyz": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "right_wheel": {
+      "base_xyz": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "arm": {
+      "body_local_xyz": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    }
+  },
+  "arm_zero_pose": {
+    "body_quaternion_wxyz": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "limits_deg": [
+      0.0,
+      120.0
+    ],
+    "initial_deg": 0.0,
+    "note": "The CS_ARM-exported mesh is already in the SolidWorks zero pose. Positive q follows the configured local joint axis."
+  },
+  "contact_geometry": {
+    "wheel_radius_m": 0.1143,
+    "wheel_contact_width_m": 0.049999999999799996,
+    "note": "These are effective MuJoCo tire-contact dimensions. The CAD wheel mesh remains visual geometry."
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "arm_initial_deg": 0.0,
+  "arm_final_deg": 90.0,
+  "yaw_initial_deg": 0.0,
+  "yaw_final_deg": 180.0,
+  "physics_dt": 0.005,
+  "pre_hold_time": 0.5,
+  "move_time": 2.0,
+  "settle_time": 1.0,
+  "equilibrium_points": 25,
+  "max_iterations": 10,
+  "derivative_epsilon": 1e-06,
+  "centered_differences": true,
+  "fixed_solver_iterations": 20,
+  "integral_limit": 2.0,
+  "fall_angle_deg": 75.0,
+  "regularization_initial": 0.01,
+  "relative_cost_tolerance": 1e-05,
+  "line_search_alphas": [
+    1.0,
+    0.5,
+    0.25,
+    0.1,
+    0.05,
+    0.01,
+    0.005,
+    0.001
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "default_mode": "perfect",
+  "state_order": [
+    "forward_position_m",
+    "forward_velocity_m_per_s",
+    "pitch_rad",
+    "pitch_rate_rad_per_s"
+  ],
+  "kalman": {
+    "process_noise_spectral_density": [
+      0.01,
+      1.0,
+      0.01,
+      5.0
+    ],
+    "measurement_noise_variance": [
+      0.001,
+      0.01,
+      0.0005,
+      0.1
+    ],
+    "initial_covariance_diagonal": [
+      0.01,
+      0.1,
+      0.01,
+      0.1
+    ]
+  },
+  "simulated_sensors": {
+    "enabled": false,
+    "random_seed": 7,
+    "encoder_angle_noise_std_rad": 0.001,
+    "encoder_rate_noise_std_rad_per_s": 0.01,
+    "pitch_noise_std_rad": 0.002,
+    "gyro_noise_std_rad_per_s": 0.02,
+    "imu_latency_ms": 0.0
+  },
+  "notes": [
+    "The default perfect estimator preserves the confirmed V5 behavior.",
+    "Use --estimator kalman to run the LQI controller from the Kalman state estimate.",
+    "Use --sensor-noise to enable the simulated noise and IMU latency values above.",
+    "The estimator input is the total wheel torque applied over the previous control interval.",
+    "The estimator and controller run at 200 Hz (CONTROL_DT). Each command is applied one interval (5 ms) after the measurements it uses, so no extra IMU latency is simulated."
+  ]
+}

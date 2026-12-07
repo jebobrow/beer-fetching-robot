@@ -1,0 +1,174 @@
+<mujoco model="BalancingRobot">
+
+  <compiler eulerseq="xyz"/>
+
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"
+          noslip_iterations="3"/>
+
+  <default>
+    <geom condim="3" friction="0.8 0.005 0.001"
+          solref="0.005 1" solimp="0.95 0.99 0.001"/>
+    <joint damping="0.01"/>
+  </default>
+
+  <visual>
+    <headlight diffuse="0.8 0.8 0.8" ambient="0.4 0.4 0.4"/>
+    <rgba haze="0.7 0.8 0.9 1"/>
+    <map znear="0.01" zfar="100"/>
+    <quality shadowsize="4096"/>
+  </visual>
+
+  <asset>
+    <texture type="2d" name="grid" builtin="checker" width="512" height="512"
+             rgb1="0.85 0.85 0.85" rgb2="0.7 0.7 0.7"/>
+    <material name="ground_mat" texture="grid" texrepeat="10 10"
+              texuniform="true" reflectance="0.1"/>
+    <material name="frame_mat" rgba="0.3 0.3 0.35 1" specular="0.6"/>
+    <material name="wheel_mat" rgba="0.15 0.15 0.15 1" specular="0.3"/>
+    <material name="motor_mat" rgba="0.4 0.4 0.4 1" specular="0.5"/>
+    <material name="battery_mat" rgba="0.1 0.3 0.6 1" specular="0.4"/>
+    <material name="electronics_mat" rgba="0.2 0.5 0.2 1" specular="0.3"/>
+    <material name="camera_mat" rgba="0.6 0.1 0.1 1" specular="0.5"/>
+    <material name="arm_mat" rgba="0.7 0.5 0.1 1" specular="0.6"/>
+    <material name="payload_mat" rgba="0.8 0.2 0.8 1" specular="0.5"
+              emission="0.1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="2 -2 4" dir="-0.3 0.3 -1" diffuse="0.9 0.9 0.9"
+           specular="0.3 0.3 0.3" castshadow="true"/>
+    <light pos="-2 2 3" dir="0.3 -0.3 -1" diffuse="0.4 0.4 0.4"
+           castshadow="false"/>
+
+    <geom name="floor" type="plane" size="20 20 0.01" material="ground_mat"/>
+
+    <body name="chassis" pos="0 0 0.1143">
+      <freejoint name="root"/>
+
+      <geom name="frame" type="box"
+            size="0.045 0.045 0.5"
+            pos="0 0 0.5"
+            mass="6.0"
+            material="frame_mat"
+            contype="2" conaffinity="2"/>
+
+      <body name="battery_left" pos="0 -0.1 0.15">
+        <geom type="box"
+              size="0.08 0.05 0.06"
+              mass="3.5"
+              material="battery_mat"
+              contype="2" conaffinity="2"/>
+      </body>
+
+      <body name="battery_right" pos="0 0.1 0.15">
+        <geom type="box"
+              size="0.08 0.05 0.06"
+              mass="3.5"
+              material="battery_mat"
+              contype="2" conaffinity="2"/>
+      </body>
+
+      <body name="electronics" pos="0 0 0.5">
+        <geom type="box"
+              size="0.06 0.05 0.03"
+              mass="1.0"
+              material="electronics_mat"
+              contype="2" conaffinity="2"/>
+      </body>
+
+      <body name="left_motor" pos="0 -0.15999999999999998 0">
+        <geom type="cylinder"
+              size="0.05 0.05"
+              quat="0.707107 -0.707107 0 0"
+              mass="2.5"
+              material="motor_mat"
+              contype="2" conaffinity="2"/>
+      </body>
+
+      <body name="right_motor" pos="0 0.15999999999999998 0">
+        <geom type="cylinder"
+              size="0.05 0.05"
+              quat="0.707107 -0.707107 0 0"
+              mass="2.5"
+              material="motor_mat"
+              contype="2" conaffinity="2"/>
+      </body>
+
+      <body name="camera" pos="0 0 0.95">
+        <geom type="sphere"
+              size="0.03"
+              mass="0.5"
+              material="camera_mat"
+              contype="2" conaffinity="2"/>
+      </body>
+
+      <body name="left_wheel" pos="0 -0.21 0">
+        <joint name="left_wheel" type="hinge" axis="0 1 0"
+               damping="0.05" frictionloss="0.1"/>
+        <geom type="cylinder"
+              size="0.1143 0.025"
+              quat="0.707107 -0.707107 0 0"
+              mass="1.8"
+              material="wheel_mat"
+              friction="1.5 0.005 0.001"
+              contype="1" conaffinity="1"/>
+      </body>
+
+      <body name="right_wheel" pos="0 0.21 0">
+        <joint name="right_wheel" type="hinge" axis="0 1 0"
+               damping="0.05" frictionloss="0.1"/>
+        <geom type="cylinder"
+              size="0.1143 0.025"
+              quat="0.707107 -0.707107 0 0"
+              mass="1.8"
+              material="wheel_mat"
+              friction="1.5 0.005 0.001"
+              contype="1" conaffinity="1"/>
+      </body>
+
+      <body name="arm" pos="0 0 0.9">
+        <joint name="arm" type="hinge" axis="0 1 0"
+               limited="true" range="45 200"
+               damping="0.1"/>
+        <geom type="capsule"
+              fromto="0 0 0  0 0 0.6"
+              size="0.015"
+              mass="0.5"
+              material="arm_mat"
+              contype="0" conaffinity="0"/>
+
+        <body name="payload" pos="0 0 0.6">
+          <geom type="sphere"
+                size="0.04"
+                mass="1.0"
+                material="payload_mat"
+                contype="0" conaffinity="0"/>
+        </body>
+      </body>
+
+      <site name="imu" pos="0 0 0.55" size="0.01"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor name="left_motor" joint="left_wheel" gear="1"
+           ctrllimited="true" ctrlrange="-20.0 20.0"/>
+    <motor name="right_motor" joint="right_wheel" gear="1"
+           ctrllimited="true" ctrlrange="-20.0 20.0"/>
+    <motor name="arm_motor" joint="arm" gear="1"
+           ctrllimited="true" ctrlrange="-12.0 12.0"/>
+  </actuator>
+
+  <sensor>
+    <gyro name="imu_gyro" site="imu"/>
+    <accelerometer name="imu_acc" site="imu"/>
+    <framequat name="chassis_quat" objtype="body" objname="chassis"/>
+    <jointpos name="arm_pos" joint="arm"/>
+    <jointvel name="arm_vel" joint="arm"/>
+    <jointvel name="left_wheel_vel" joint="left_wheel"/>
+    <jointvel name="right_wheel_vel" joint="right_wheel"/>
+    <jointpos name="left_wheel_pos" joint="left_wheel"/>
+    <jointpos name="right_wheel_pos" joint="right_wheel"/>
+  </sensor>
+
+</mujoco>
